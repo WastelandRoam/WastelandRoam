@@ -426,5 +426,416 @@
 </body>
 </html>
 
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Wasteland Roam - Sandbox</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #1a140f; font-family: 'Courier New', monospace; }
+        #game-canvas { display: block; width: 100%; height: 100%; }
+
+        #rotate-warning {
+            display: none;
+            position: fixed; inset: 0; z-index: 999;
+            background: #1a140f; color: #ffb642;
+            flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; padding: 20px;
+            font-size: 18px; font-weight: bold; letter-spacing: 2px;
+        }
+        @media screen and (orientation: portrait) {
+            #rotate-warning { display: flex; }
+        }
+
+        #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; color: #ffb642; text-shadow: 0 0 6px rgba(255,182,66,0.85); }
+        
+        #crosshair {
+            position: absolute; top: 50%; left: 50%;
+            width: 12px; height: 12px;
+            border: 2px solid rgba(255, 182, 66, 0.9);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+        }
+        #crosshair::after {
+            content: ''; position: absolute; top: 3px; left: 3px; width: 2px; height: 2px; background: #ffb642;
+        }
+
+        #pipboy-header {
+            position: absolute; top: 10px; left: 20px; right: 20px;
+            display: flex; justify-content: space-between;
+            font-size: 13px; font-weight: bold; letter-spacing: 2px;
+            border-bottom: 2px solid rgba(255, 182, 66, 0.5);
+            padding-bottom: 4px;
+        }
+
+        #stats-panel {
+            position: absolute; bottom: 155px; left: 25px;
+            background: rgba(20, 15, 10, 0.85);
+            border-left: 3px solid #ffb642;
+            border-bottom: 3px solid #ffb642;
+            padding: 6px 12px;
+            width: 170px;
+        }
+        .stat-bar-container { width: 100%; background: #261300; height: 7px; margin-top: 3px; border: 1px solid #ffb642; }
+        .stat-bar { height: 100%; background: #ffb642; width: 100%; }
+        .stat-text { font-size: 11px; font-weight: bold; display: flex; justify-content: space-between; }
+
+        #compass {
+            position: absolute; bottom: 15px; left: 50%;
+            transform: translateX(-50%);
+            width: 260px; height: 24px;
+            border-bottom: 2px solid #ffb642;
+            display: flex; justify-content: space-around; align-items: center;
+            font-size: 12px; font-weight: bold; letter-spacing: 3px;
+            background: linear-gradient(to top, rgba(255,182,66,0.15), transparent);
+        }
+
+        #ammo-panel {
+            position: absolute; bottom: 155px; right: 25px;
+            background: rgba(20, 15, 10, 0.85);
+            border-right: 3px solid #ffb642;
+            border-bottom: 3px solid #ffb642;
+            padding: 6px 12px;
+            text-align: right;
+        }
+        #ammo-count { font-size: 20px; font-weight: bold; }
+        #ammo-label { font-size: 10px; letter-spacing: 1px; }
+
+        #joystick-zone {
+            position: absolute; bottom: 25px; left: 30px;
+            width: 115px; height: 115px;
+            background: rgba(255, 182, 66, 0.12);
+            border: 2px solid rgba(255, 182, 66, 0.5);
+            border-radius: 50%;
+            pointer-events: auto;
+            touch-action: none;
+        }
+        #joystick-knob {
+            position: absolute; top: 37px; left: 37px;
+            width: 40px; height: 40px;
+            background: rgba(255, 182, 66, 0.8);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .action-btn {
+            position: absolute; pointer-events: auto;
+            background: rgba(20, 15, 10, 0.9);
+            border: 2px solid #ffb642; color: #ffb642;
+            font-family: 'Courier New', monospace; font-weight: bold;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 10px rgba(255,182,66,0.3);
+        }
+        .action-btn:active { transform: scale(0.92); background: rgba(255, 182, 66, 0.3); }
+
+        #btn-shoot { bottom: 30px; right: 30px; width: 75px; height: 75px; font-size: 14px; background: rgba(150, 35, 15, 0.7); border-color: #ff4500; color: #ffaa88; }
+        #btn-jump { bottom: 30px; right: 120px; width: 60px; height: 60px; font-size: 12px; }
+        #btn-torch { bottom: 105px; right: 115px; width: 55px; height: 55px; font-size: 10px; }
+
+        #touch-look-zone {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: auto; z-index: 1;
+        }
+    </style>
+</head>
+<body>
+    <div id="rotate-warning">
+        <div>↻ PIVOTE TON TÉLÉPHONE À L'HORIZONTALE</div>
+        <div style="font-size: 12px; margin-top: 10px; opacity: 0.8;">MODE PAYSAGE REQUIS POUR WASTELAND ROAM</div>
+    </div>
+
+    <div id="touch-look-zone"></div>
+    <div id="hud">
+        <div id="crosshair"></div>
+        <div id="pipboy-header">
+            <span>MOJAVE OUTPOST // SECTOR 01</span>
+            <span>PIP-BOY 3000</span>
+        </div>
+
+        <div id="stats-panel">
+            <div class="stat-text"><span>PV</span><span>100 / 100</span></div>
+            <div class="stat-bar-container"><div class="stat-bar"></div></div>
+            <div class="stat-text" style="margin-top: 5px;"><span>PA</span><span>85 / 85</span></div>
+            <div class="stat-bar-container"><div class="stat-bar" style="width:85%;"></div></div>
+        </div>
+
+        <div id="compass">
+            <span>O</span><span>.</span><span>.</span><span>N</span><span>.</span><span>.</span><span>E</span>
+        </div>
+
+        <div id="ammo-panel">
+            <div id="ammo-count"><span id="clip">13</span> / 52</div>
+            <div id="ammo-label">PISTOLET 9MM</div>
+        </div>
+
+        <div id="joystick-zone"><div id="joystick-knob"></div></div>
+        <button class="action-btn" id="btn-shoot">TIR</button>
+        <button class="action-btn" id="btn-jump">SAUT</button>
+        <button class="action-btn" id="btn-torch">TORCHE</button>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        try {
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xd99b52);
+            scene.fog = new THREE.FogExp2(0xd99b52, 0.014);
+
+            const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.7, 5);
+
+            const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game-canvas'), antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            const ambientLight = new THREE.AmbientLight(0xffdfb0, 0.65);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfff0d6, 0.95);
+            sunLight.position.set(50, 100, 50);
+            scene.add(sunLight);
+
+            const pipBoyLight = new THREE.PointLight(0x88ff88, 0, 25);
+            camera.add(pipBoyLight);
+
+            const floorGeo = new THREE.PlaneGeometry(600, 600, 40, 40);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0xbd8146, roughness: 0.95 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const debrisGroup = new THREE.Group();
+            const rockGeo = new THREE.DodecahedronGeometry(1.5, 0);
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x855a32, roughness: 0.85 });
+
+            for (let i = 0; i < 60; i++) {
+                const rock = new THREE.Mesh(rockGeo, rockMat);
+                const x = (Math.random() - 0.5) * 300;
+                const z = (Math.random() - 0.5) * 300;
+                if (Math.abs(x) > 6 || Math.abs(z) > 6) {
+                    rock.position.set(x, 0.7, z);
+                    rock.scale.set(1 + Math.random()*2.5, 0.6 + Math.random()*1.8, 1 + Math.random()*2.5);
+                    debrisGroup.add(rock);
+                }
+            }
+
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x786d63, roughness: 0.9 });
+            for (let i = 0; i < 20; i++) {
+                const width = 4 + Math.random() * 8;
+                const height = 2.5 + Math.random() * 4;
+                const wallGeo = new THREE.BoxGeometry(width, height, 0.8);
+                const wall = new THREE.Mesh(wallGeo, wallMat);
+                const angle = Math.random() * Math.PI * 2;
+                const dist = 25 + Math.random() * 90;
+                wall.position.set(Math.cos(angle) * dist, height / 2, Math.sin(angle) * dist);
+                wall.rotation.y = Math.random() * Math.PI;
+                debrisGroup.add(wall);
+            }
+            scene.add(debrisGroup);
+
+            const weaponGroup = new THREE.Group();
+            const gunMetal = new THREE.MeshStandardMaterial({ color: 0x262626, metalness: 0.85, roughness: 0.25 });
+            const gunGripMat = new THREE.MeshStandardMaterial({ color: 0x4a3219, roughness: 0.8 });
+
+            const slide = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.42), gunMetal);
+            slide.position.set(0.28, -0.22, -0.45);
+            weaponGroup.add(slide);
+
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.1), gunGripMat);
+            grip.position.set(0.28, -0.32, -0.32);
+            grip.rotation.x = 0.25;
+            weaponGroup.add(grip);
+
+            camera.add(weaponGroup);
+            scene.add(camera);
+
+            let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+            let velocity = new THREE.Vector3();
+            let direction = new THREE.Vector3();
+            let euler = new THREE.Euler(0, 0, 0, 'YXZ');
+            let isJumping = false;
+            let verticalVelocity = 0;
+
+            const joystickZone = document.getElementById('joystick-zone');
+            const joystickKnob = document.getElementById('joystick-knob');
+            let joystickTouchId = null;
+            let joystickCenter = { x: 0, y: 0 };
+
+            joystickZone.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (joystickTouchId === null) {
+                    const touch = e.changedTouches[0];
+                    joystickTouchId = touch.identifier;
+                    const rect = joystickZone.getBoundingClientRect();
+                    joystickCenter.x = rect.left + rect.width / 2;
+                    joystickCenter.y = rect.top + rect.height / 2;
+                }
+            }, { passive: false });
+
+            joystickZone.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    if (touch.identifier === joystickTouchId) {
+                        let dx = touch.clientX - joystickCenter.x;
+                        let dy = touch.clientY - joystickCenter.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        const maxDist = 38;
+
+                        if (dist > maxDist) {
+                            dx = (dx / dist) * maxDist;
+                            dy = (dy / dist) * maxDist;
+                        }
+
+                        joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+                        moveForward = dy < -10;
+                        moveBackward = dy > 10;
+                        moveLeft = dx < -10;
+                        moveRight = dx > 10;
+                    }
+                }
+            }, { passive: false });
+
+            function resetJoystick() {
+                joystickTouchId = null;
+                joystickKnob.style.transform = `translate(0px, 0px)`;
+                moveForward = moveBackward = moveLeft = moveRight = false;
+            }
+
+            joystickZone.addEventListener('touchend', resetJoystick);
+            joystickZone.addEventListener('touchcancel', resetJoystick);
+
+            const lookZone = document.getElementById('touch-look-zone');
+            let lookTouchId = null;
+            let previousTouchPosition = { x: 0, y: 0 };
+
+            lookZone.addEventListener('touchstart', (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    if (lookTouchId === null && touch.identifier !== joystickTouchId) {
+                        lookTouchId = touch.identifier;
+                        previousTouchPosition = { x: touch.clientX, y: touch.clientY };
+                    }
+                }
+            });
+
+            lookZone.addEventListener('touchmove', (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    if (touch.identifier === lookTouchId) {
+                        const deltaX = touch.clientX - previousTouchPosition.x;
+                        const deltaY = touch.clientY - previousTouchPosition.y;
+
+                        euler.setFromQuaternion(camera.quaternion);
+                        euler.y -= deltaX * 0.0045;
+                        euler.x -= deltaY * 0.0045;
+                        euler.x = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, euler.x));
+                        camera.quaternion.setFromEuler(euler);
+
+                        previousTouchPosition = { x: touch.clientX, y: touch.clientY };
+                    }
+                }
+            });
+
+            lookZone.addEventListener('touchend', (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === lookTouchId) {
+                        lookTouchId = null;
+                    }
+                }
+            });
+
+            let torchOn = false;
+            const torchBtn = document.getElementById('btn-torch');
+            torchBtn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                torchOn = !torchOn;
+                torchBtn.style.background = torchOn ? 'rgba(66, 255, 100, 0.35)' : 'rgba(20, 15, 10, 0.9)';
+                torchBtn.style.borderColor = torchOn ? '#42ff64' : '#ffb642';
+                pipBoyLight.intensity = torchOn ? 2.2 : 0;
+            });
+
+            document.getElementById('btn-jump').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (!isJumping) {
+                    isJumping = true;
+                    verticalVelocity = 6.5;
+                }
+            });
+
+            let ammo = 13;
+            const clipDisplay = document.getElementById('clip');
+            document.getElementById('btn-shoot').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (ammo > 0) {
+                    ammo--;
+                    clipDisplay.textContent = ammo;
+                    weaponGroup.position.z = 0.09;
+                    weaponGroup.rotation.x = 0.12;
+                    setTimeout(() => {
+                        weaponGroup.position.z = 0;
+                        weaponGroup.rotation.x = 0;
+                    }, 90);
+                } else {
+                    clipDisplay.textContent = "...";
+                    setTimeout(() => {
+                        ammo = 13;
+                        clipDisplay.textContent = ammo;
+                    }, 600);
+                }
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            const clock = new THREE.Clock();
+            function animate() {
+                requestAnimationFrame(animate);
+                const delta = clock.getDelta();
+
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+
+                if (moveForward || moveBackward) velocity.z -= direction.z * 32.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 32.0 * delta;
+
+                camera.translateX(velocity.x * delta);
+                camera.translateZ(velocity.z * delta);
+
+                if (isJumping) {
+                    camera.position.y += verticalVelocity * delta;
+                    verticalVelocity -= 18.0 * delta;
+                    if (camera.position.y <= 1.7) {
+                        camera.position.y = 1.7;
+                        isJumping = false;
+                        verticalVelocity = 0;
+                    }
+                } else {
+                    camera.position.y = 1.7;
+                }
+
+                renderer.render(scene, camera);
+            }
+
+            animate();
+        } catch (err) {
+            console.error("Erreur de lancement :", err);
+            document.body.innerHTML += `<div style="color:red;position:fixed;top:10px;left:10px;z-index:9999;background:black;padding:10px;">Erreur JS: ${err.message}</div>`;
+        }
+    </script>
+</body>
+</html>
 
 
