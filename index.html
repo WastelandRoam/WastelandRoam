@@ -1,1 +1,347 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Wasteland Roam</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #1a150e; font-family: monospace; }
+    #game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* HUD Style Fallout / New Vegas */
+    #hud { position: fixed; inset: 0; pointer-events: none; }
+
+    /* Réticule central */
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 6px; height: 6px;
+      background: rgba(255, 182, 66, 0.85); border-radius: 50%;
+      transform: translate(-50%, -50%); box-shadow: 0 0 6px #ffb642;
+    }
+
+    /* Boussole en bas */
+    #compass-container {
+      position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+      width: 240px; height: 28px; border-bottom: 2px solid rgba(255, 182, 66, 0.7);
+      overflow: hidden; background: linear-gradient(to top, rgba(255, 182, 66, 0.12), transparent);
+    }
+    #compass-strip {
+      position: absolute; top: 4px; left: 0; white-space: nowrap;
+      color: #ffb642; font-size: 14px; font-weight: bold; letter-spacing: 2px;
+      text-shadow: 0 0 5px rgba(255, 182, 66, 0.8);
+    }
+
+    /* Joystick tactile (Gauche) */
+    #joystick-zone {
+      position: absolute; bottom: 30px; left: 30px; width: 130px; height: 130px;
+      border-radius: 50%; border: 2px solid rgba(255, 182, 66, 0.45);
+      background: rgba(255, 182, 66, 0.08); pointer-events: auto; touch-action: none;
+    }
+    #joystick-knob {
+      position: absolute; top: 50%; left: 50%; width: 52px; height: 52px;
+      margin-top: -26px; margin-left: -26px; border-radius: 50%;
+      background: rgba(255, 182, 66, 0.65); box-shadow: 0 0 10px rgba(255, 182, 66, 0.6);
+    }
+
+    /* Boutons d'action (Droite) */
+    .action-btn {
+      position: absolute; right: 28px; width: 64px; height: 64px;
+      border-radius: 50%; border: 2px solid rgba(255, 182, 66, 0.65);
+      background: rgba(20, 16, 10, 0.6); color: #ffb642; font-family: monospace;
+      font-weight: bold; font-size: 13px; display: flex; align-items: center;
+      justify-content: center; pointer-events: auto; touch-action: none;
+      box-shadow: 0 0 8px rgba(255, 182, 66, 0.25);
+    }
+    .action-btn:active { background: rgba(255, 182, 66, 0.4); color: #1a150e; }
+    #btn-jump { bottom: 45px; }
+    #btn-light { bottom: 125px; font-size: 11px; }
+
+    /* Info en haut */
+    #location-banner {
+      position: absolute; top: 18px; left: 20px; color: #ffb642;
+      font-size: 13px; letter-spacing: 1px; text-shadow: 0 0 6px rgba(255, 182, 66, 0.7);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="hud">
+    <div id="location-banner">TERRES DÉSERTIQUES DU MOJAVE — SECTEUR 01</div>
+    <div id="crosshair"></div>
+    <div id="compass-container"><div id="compass-strip"></div></div>
+    <div id="joystick-zone"><div id="joystick-knob"></div></div>
+    <button class="action-btn" id="btn-light">TORCHE</button>
+    <button class="action-btn" id="btn-jump">SAUT</button>
+  </div>
+
+  <!-- Import de Three.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    // --- INITIALISATION DE LA SCÈNE ---
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+
+    const scene = new THREE.Scene();
+    const fogColor = 0xc8965a; // Ambiance désertique ambrée type New Vegas
+    scene.background = new THREE.Color(fogColor);
+    scene.fog = new THREE.FogExp2(fogColor, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 250);
+
+    // --- ÉCLAIRAGE ---
+    const ambientLight = new THREE.AmbientLight(0xd9a773, 0.55);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffdfba, 1.15);
+    sunLight.position.set(60, 90, 40);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    scene.add(sunLight);
+
+    // Lampe torche Pip-Boy du joueur
+    const pipLight = new THREE.PointLight(0xffb642, 0, 22);
+    camera.add(pipLight);
+    scene.add(camera);
+
+    // --- SOL DÉSERTIQUE ---
+    const groundGeo = new THREE.PlaneGeometry(600, 600, 64, 64);
+    groundGeo.rotateX(-Math.PI / 2);
+    const pos = groundGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      // Légères dunes et reliefs
+      const y = Math.sin(x * 0.03) * Math.cos(z * 0.03) * 1.4 + Math.sin(x * 0.08 + z * 0.05) * 0.4;
+      pos.setY(i, y);
+    }
+    groundGeo.computeVertexNormals();
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x9c7244, roughness: 0.95 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    function getTerrainHeight(x, z) {
+      return Math.sin(x * 0.03) * Math.cos(z * 0.03) * 1.4 + Math.sin(x * 0.08 + z * 0.05) * 0.4;
+    }
+
+    // --- DÉCORS POST-APOCALYPTIQUES (RUINES, ROCHERS, PYLÔNES) ---
+    const rustMat = new THREE.MeshStandardMaterial({ color: 0x5c3624, roughness: 0.85 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x7a746b, roughness: 0.9 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d5836, roughness: 0.95 });
+
+    // Tour radio en ruine (Point de repère au Nord)
+    const towerGroup = new THREE.Group();
+    const towerBase = new THREE.Mesh(new THREE.BoxGeometry(4, 24, 4), rustMat);
+    towerBase.position.y = 12;
+    towerBase.castShadow = true;
+    towerGroup.add(towerBase);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.4, 14, 8), rustMat);
+    antenna.position.set(0.3, 29, 0);
+    antenna.rotation.z = 0.15; // Tordue par le temps
+    towerGroup.add(antenna);
+    towerGroup.position.set(0, getTerrainHeight(0, -65), -65);
+    scene.add(towerGroup);
+
+    // Murs en béton effondrés et rochers dispersés
+    for (let i = 0; i < 90; i++) {
+      const rx = (Math.random() - 0.5) * 280;
+      const rz = (Math.random() - 0.5) * 280;
+      if (Math.hypot(rx, rz) < 10) continue; // Garder la zone de départ dégagée
+
+      const ry = getTerrainHeight(rx, rz);
+      if (i % 3 === 0) {
+        // Ruine de mur en béton
+        const w = 2 + Math.random() * 5;
+        const h = 1.5 + Math.random() * 4;
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.7), concreteMat);
+        wall.position.set(rx, ry + h / 2 - 0.2, rz);
+        wall.rotation.y = Math.random() * Math.PI;
+        wall.rotation.z = (Math.random() - 0.5) * 0.25;
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        scene.add(wall);
+      } else {
+        // Rocher du désert
+        const s = 0.8 + Math.random() * 2.8;
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
+        rock.position.set(rx, ry + s * 0.4, rz);
+        rock.rotation.set(Math.random(), Math.random(), Math.random());
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        scene.add(rock);
+      }
+    }
+
+    // --- CONTRÔLES JOUEUR & CAMÉRA ---
+    const player = {
+      pos: new THREE.Vector3(0, 2, 0),
+      velY: 0,
+      yaw: 0,
+      pitch: 0,
+      speed: 9.5,
+      eyeHeight: 1.75,
+      onGround: false
+    };
+
+    // Joystick tactile
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    let joyActive = false, joyId = null, moveInput = { x: 0, y: 0 };
+
+    joyZone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      joyActive = true; joyId = t.identifier;
+      updateJoystick(t);
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (let t of e.changedTouches) {
+        if (t.identifier === joyId) updateJoystick(t);
+      }
+    }, { passive: false });
+
+    const resetJoystick = e => {
+      for (let t of e.changedTouches) {
+        if (t.identifier === joyId) {
+          joyActive = false; joyId = null;
+          moveInput = { x: 0, y: 0 };
+          joyKnob.style.transform = `translate(0px, 0px)`;
+        }
+      }
+    };
+    joyZone.addEventListener('touchend', resetJoystick);
+    joyZone.addEventListener('touchcancel', resetJoystick);
+
+    function updateJoystick(touch) {
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width / 2 - 20;
+      let dx = touch.clientX - cx;
+      let dy = touch.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      moveInput.x = dx / maxR;
+      moveInput.y = dy / maxR;
+    }
+
+    // Caméra tactile (glisser sur l'écran)
+    let lookId = null, lastLookX = 0, lastLookY = 0;
+    canvas.addEventListener('touchstart', e => {
+      for (let t of e.changedTouches) {
+        if (lookId === null) {
+          lookId = t.identifier;
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', e => {
+      for (let t of e.changedTouches) {
+        if (t.identifier === lookId) {
+          const dx = t.clientX - lastLookX;
+          const dy = t.clientY - lastLookY;
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+          player.yaw -= dx * 0.0045;
+          player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - dy * 0.0045));
+        }
+      }
+    }, { passive: true });
+
+    const endLook = e => {
+      for (let t of e.changedTouches) {
+        if (t.identifier === lookId) lookId = null;
+      }
+    };
+    canvas.addEventListener('touchend', endLook);
+    canvas.addEventListener('touchcancel', endLook);
+
+    // Boutons Saut et Torche
+    document.getElementById('btn-jump').addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (player.onGround) { player.velY = 6.5; player.onGround = false; }
+    });
+
+    let lightOn = false;
+    document.getElementById('btn-light').addEventListener('touchstart', e => {
+      e.preventDefault();
+      lightOn = !lightOn;
+      pipLight.intensity = lightOn ? 1.8 : 0;
+    });
+
+    // --- BOUSSOLE ---
+    const compassStrip = document.getElementById('compass-strip');
+    const dirs = "N . . . NE . . . E . . . SE . . . S . . . SO . . . O . . . NO . . . ";
+    compassStrip.textContent = dirs.repeat(3);
+
+    // --- BOUCLE DE JEU ---
+    let lastTime = performance.now();
+    let bobTimer = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      // Déplacement relatif à l'orientation de la caméra
+      const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+      const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+      const moveVec = new THREE.Vector3()
+        .addScaledVector(forward, -moveInput.y)
+        .addScaledVector(right, moveInput.x);
+
+      if (moveVec.lengthSq() > 0.001) {
+        moveVec.normalize().multiplyScalar(player.speed * dt);
+        player.pos.add(moveVec);
+        bobTimer += dt * 10;
+      } else {
+        bobTimer = 0;
+      }
+
+      // Gravité et collision avec le terrain
+      player.velY -= 16 * dt;
+      player.pos.y += player.velY * dt;
+      const floorY = getTerrainHeight(player.pos.x, player.pos.z) + player.eyeHeight;
+      if (player.pos.y <= floorY) {
+        player.pos.y = floorY;
+        player.velY = 0;
+        player.onGround = true;
+      }
+
+      // Mise à jour caméra + léger balancement des pas
+      const headBob = player.onGround ? Math.sin(bobTimer) * 0.06 : 0;
+      camera.position.set(player.pos.x, player.pos.y + headBob, player.pos.z);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = player.yaw;
+      camera.rotation.x = player.pitch;
+
+      // Mise à jour boussole
+      let deg = ((-player.yaw * 180 / Math.PI) % 360 + 360) % 360;
+      const offset = -(deg / 360) * (compassStrip.offsetWidth / 3);
+      compassStrip.style.transform = `translateX(${offset}px)`;
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate(performance.now());
+  </script>
+</body>
+</html>
 
